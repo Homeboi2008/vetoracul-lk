@@ -115,7 +115,7 @@ class VetRegistrationForm(UserCreationForm):
     clinic = forms.CharField(
         max_length=200, required=True,
         label='Место работы (клиника)',
-        widget=forms.TextInput(attrs={'placeholder': 'ВетОракул'}),
+        widget=forms.TextInput(attrs={'placeholder': 'ВетЭнигма'}),
     )
 
     class Meta:
@@ -143,7 +143,7 @@ class VetRegistrationForm(UserCreationForm):
         self.fields['grad_year'].widget.attrs['placeholder'] = '2015'
         self.fields['license_number'].widget.attrs['placeholder'] = 'ВЛ-123456'
         self.fields['experience'].widget.attrs['placeholder'] = '5'
-        self.fields['clinic'].widget.attrs['placeholder'] = 'ВетОракул'
+        self.fields['clinic'].widget.attrs['placeholder'] = 'ВетЭнигма'
         self.fields['password1'].widget.attrs['placeholder'] = 'Минимум 8 символов'
         self.fields['password2'].widget.attrs['placeholder'] = 'Повторите пароль'
 

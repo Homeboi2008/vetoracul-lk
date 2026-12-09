@@ -81,7 +81,7 @@ def _send_pending_reminder_notifications(user=None):
             f'• {r.title}\n'
             f'  Тип: {r.get_reminder_type_display()}\n'
             + (f'  Описание: {r.description}\n' if r.description else '') +
-            f'\nНе забудьте!\n\n— ВетОракул'
+            f'\nНе забудьте!\n\n— ВетЭнигма'
         )
 
         try:
@@ -1340,7 +1340,7 @@ def clear_notifications(request):
                     f'Заявка на доступ к {req.pet.name} отклонена',
                     f'Здравствуйте!\n\n'
                     f'Владелец отклонил ваш запрос на доступ к питомцу '
-                    f'{req.pet.name}.\n\n— ВетОракул',
+                    f'{req.pet.name}.\n\n— ВетЭнигма',
                     settings.DEFAULT_FROM_EMAIL,
                     [req.vet.email],
                 )
@@ -1412,7 +1412,7 @@ def vet_register_by_token(request, token):
             # Стандартный код подтверждения email
             code_obj = EmailVerificationCode.issue_code(user)
             send_mail(
-                'Подтверждение регистрации ветеринара в ВетОракуле',
+                'Подтверждение регистрации ветеринара в ВетЭнигмае',
                 f'Здравствуйте, {user.first_name}!\n\n'
                 f'Ваш код подтверждения: {code_obj.code}\n\n'
                 f'Код действителен 15 минут.',
@@ -1489,7 +1489,7 @@ class ResendCodeByEmailView(FormView):
         code_obj = EmailVerificationCode.issue_code(user)
 
         send_mail(
-            'Новый код подтверждения — ВетОракул',
+            'Новый код подтверждения — ВетЭнигма',
             f'Здравствуйте, {user.first_name or user.username}!\n\n'
             f'Ваш новый код подтверждения: {code_obj.code}\n\n'
             f'Код действителен 15 минут.',
@@ -1597,8 +1597,8 @@ def pet_export_pdf(request, pk):
 
     date_str = timezone.now().strftime('%Y%m%d')
     from urllib.parse import quote
-    display_name = f'ВетОракул_карточка_{pet.name}_{date_str}.pdf'
-    ascii_name = f'vetoracul_pet_{pet.pk}_{date_str}.pdf'
+    display_name = f'ВетЭнигма_карточка_{pet.name}_{date_str}.pdf'
+    ascii_name = f'vetenigma_pet_{pet.pk}_{date_str}.pdf'
 
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = (
@@ -1791,7 +1791,7 @@ def documents_zip_download(request):
     buffer.seek(0)
 
     date_str = timezone.now().strftime('%Y%m%d_%H%M')
-    filename = f'vetoracul_documents_{date_str}.zip'
+    filename = f'vetenigma_documents_{date_str}.zip'
 
     response = HttpResponse(buffer.getvalue(), content_type='application/zip')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
@@ -1879,7 +1879,7 @@ def vet_access_revoke(request, pk):
                     f'Здравствуйте, {vet.get_full_name() or vet.username}!\n\n'
                     f'Владелец отозвал ваш доступ к питомцу {pet.name}.\n'
                     f'Если это ошибка — свяжитесь с владельцем и отправьте новую заявку.\n\n'
-                    f'— ВетОракул'
+                    f'— ВетЭнигма'
                 ),
                 settings.DEFAULT_FROM_EMAIL,
                 [vet.email],

@@ -125,7 +125,7 @@ class PetCardPDF(FPDF):
         y0 = self.get_y()
 
         self._set_text('B', 20, self.C_PRIMARY)
-        self.cell(100, 9, 'ВетОракул', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        self.cell(100, 9, 'ВетЭнигма', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self._set_text('', 10, self.C_MUTED)
         self.cell(100, 5, 'Карточка питомца — полная выгрузка',
                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -537,7 +537,7 @@ class PetCardPDF(FPDF):
         self.ln(3)
 
         self._set_text('', 8, self.C_MUTED)
-        self.cell(0, 4, 'ВетОракул · vetoracul.ru · vetoracul@yandex.ru · +7 (985) 122-42-41',
+        self.cell(0, 4, 'ВетЭнигма · vetenigma.ru · vetoracul@yandex.ru · +7 (499) 110-08-02',
                   align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.cell(0, 4, 'ИП Курындина А.С. · ИНН 772607929584 · ОГРНИП 323774600350046',
                   align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -552,7 +552,7 @@ class PetCardPDF(FPDF):
         self.set_y(-12)
         self.set_font('PTSans', '', 8)
         self.set_text_color(*self.C_MUTED)
-        self.cell(0, 5, f'Стр. {self.page_no()} из {{nb}} · ВетОракул · vetoracul.ru', align='C')
+        self.cell(0, 5, f'Стр. {self.page_no()} из {{nb}} · ВетЭнигма · vetenigma.ru', align='C')
 
     # ------------------------------------------------------------------
     # Точка входа
