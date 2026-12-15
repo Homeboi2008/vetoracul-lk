@@ -54,6 +54,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
 
                 'vetoracul_app.context_processors.notifications',
+                'vetoracul_app.context_processors.access_status',
             ],
         },
     },

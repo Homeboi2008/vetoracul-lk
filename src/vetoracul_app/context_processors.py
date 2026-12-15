@@ -3,6 +3,18 @@ from django.utils import timezone
 from .models import Reminder, VetAccessRequest
 
 
+def access_status(request):
+    """Доступен во всех шаблонах: состояние подписки/пробного периода
+    текущего пользователя — для баннера в шапке."""
+    if not request.user.is_authenticated:
+        return {'access': None}
+    user = request.user
+    try:
+        return {'access': user.access_status()}
+    except Exception:
+        return {'access': None}
+
+
 def notifications(request):
     """
     Контекст-процессор: уведомления для шапки сайта.

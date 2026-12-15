@@ -179,6 +179,7 @@
             </aside>
 
             <main class="content">
+                {% include 'partials/_access_banner.html' %}
                 {% comment %} {% if messages %}
                     {% for message in messages %}
                         <div class="alert alert-{{ message.tags }}" style="padding:12px 20px;border-radius:12px;margin-bottom:16px;

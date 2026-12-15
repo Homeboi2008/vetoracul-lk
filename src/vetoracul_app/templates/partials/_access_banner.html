@@ -1,0 +1,20 @@
+{% comment %}
+Баннер статуса подписки. Самостоятельный: сам решает, показываться ли,
+поэтому его можно включать в любой шаблон без условий со стороны шаблона.
+Показывается только обычным пользователям (role == 'user', не staff)
+с истёкшей или пробной подпиской. Переменная `access` приходит из
+контекст-процессора vetoracul_app.context_processors.access_status.
+{% endcomment %}
+{% if user.is_authenticated and user.role == 'user' and not user.is_staff %}
+    {% if access.kind == 'expired' %}
+    <div style="background:#fee2e2; color:#991b1b; padding:12px 20px; border-radius:12px; margin:16px auto; max-width:960px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <span>⛔ Срок действия подписки истёк. Данные сохранены — оплатите подписку, чтобы вернуть доступ.</span>
+        <a href="{% url 'subscription' %}" style="white-space:nowrap; background:#7c3aed; color:#fff; padding:8px 16px; border-radius:10px; text-decoration:none;">Оплатить подписку</a>
+    </div>
+    {% elif access.kind == 'trial' %}
+    <div style="background:#ede9fe; color:#5b21b6; padding:10px 20px; border-radius:12px; margin:16px auto; max-width:960px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <span>🎁 Пробный период: осталось {{ access.days_left }} дн.</span>
+        <a href="{% url 'subscription' %}" style="white-space:nowrap; background:#fff; color:#5b21b6; padding:8px 16px; border-radius:10px; text-decoration:none; border:1px solid #c4b5fd;">Выбрать тариф</a>
+    </div>
+    {% endif %}
+{% endif %}

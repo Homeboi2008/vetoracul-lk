@@ -66,6 +66,19 @@ class User(AbstractUser):
     notify_urgent = models.BooleanField(default=True, verbose_name='Срочные случаи')
     notify_news = models.BooleanField(default=False, verbose_name='СНовости и обновления')
 
+    # --- Пробный период (1 раз на аккаунт, без обязательной оплаты) ---
+    TRIAL_DAYS = 7
+
+    trial_started_at = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name='Пробный период начат',
+        help_text='Заполняется один раз при активации пробного периода.'
+    )
+    trial_ends_at = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name='Пробный период до'
+    )
+
     class Meta:
         verbose_name = 'Пользователь'
         verbose_name_plural = 'Пользователи'
@@ -79,13 +92,71 @@ class User(AbstractUser):
     def __str__(self):
         return self.get_full_name() or self.username
 
+    # --- Пробный период / подписка: единая логика доступа ---
+    @property
+    def is_on_trial(self):
+        """Активен ли сейчас пробный период."""
+        if not self.trial_ends_at:
+            return False
+        return timezone.now() < self.trial_ends_at
+
+    @property
+    def can_start_trial(self):
+        """Можно ли активировать пробный период (только 1 раз на аккаунт)."""
+        return self.role == 'user' and self.trial_started_at is None
+
+    def start_trial(self):
+        """Однократно запускает пробный период на TRIAL_DAYS дней.
+        Повторный вызов не продлевает — метод идемпотентен."""
+        if not self.can_start_trial:
+            return False
+        now = timezone.now()
+        self.trial_started_at = now
+        self.trial_ends_at = now + timedelta(days=self.TRIAL_DAYS)
+        self.save(update_fields=['trial_started_at', 'trial_ends_at'])
+        return True
+
+    def trial_days_left(self):
+        if not self.is_on_trial:
+            return 0
+        delta = self.trial_ends_at - timezone.now()
+        return max(0, (delta.days + (1 if delta.seconds else 0)))
+
     def has_active_subscription(self):
+        """Есть ли у пользователя доступ: активная платная подписка ИЛИ
+        действующий пробный период. Ветеринары доступ имеют всегда."""
         if self.role == 'vet':
+            return True
+        if self.is_on_trial:
             return True
         return self.subscriptions.filter(
             is_active=True,
             end_date__gte=timezone.now().date()
         ).exists()
+
+    def access_status(self):
+        """Краткое состояние доступа для отображения в интерфейсе.
+        Возвращает dict с ключами kind/title/days_left."""
+        if self.role == 'vet':
+            return {'kind': 'vet', 'title': 'Ветеринар', 'days_left': None}
+        paid = self.subscriptions.filter(
+            is_active=True, end_date__gte=timezone.now().date()
+        ).order_by('-end_date').first()
+        if paid:
+            return {
+                'kind': 'paid',
+                'title': f'Подписка до {paid.end_date.strftime("%d.%m.%Y")}',
+                'days_left': paid.days_left,
+            }
+        if self.is_on_trial:
+            return {
+                'kind': 'trial',
+                'title': f'Пробный период ({self.trial_days_left()} дн. осталось)',
+                'days_left': self.trial_days_left(),
+            }
+        if self.trial_started_at is not None:
+            return {'kind': 'expired', 'title': 'Подписка истекла', 'days_left': 0}
+        return {'kind': 'none', 'title': 'Пробный период не активирован', 'days_left': None}
         
     def can_email(self, topic=None):
         """Можно ли отправлять пользователю email.
@@ -511,6 +582,54 @@ class Reminder(models.Model):
         return self.date == timezone.now().date()
 
 
+class Plan(models.Model):
+    """Тариф подписки. Настраивается через Django-admin без правки кода."""
+    name = models.CharField(
+        max_length=100, unique=True,
+        verbose_name='Название',
+        help_text='Например: «1 месяц», «Полгода», «Год».'
+    )
+    description = models.CharField(
+        max_length=255, blank=True,
+        verbose_name='Описание',
+        help_text='Короткое описание для страницы тарифов.'
+    )
+    duration_days = models.PositiveIntegerField(
+        default=30,
+        verbose_name='Срок (дней)',
+        help_text='На сколько дней даётся доступ при оплате этого тарифа.'
+    )
+    price = models.DecimalField(
+        max_digits=8, decimal_places=2,
+        verbose_name='Цена, ₽'
+    )
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name='Показывать пользователям',
+        help_text='Неактивные тарифы не отображаются на странице выбора.'
+    )
+    badge = models.CharField(
+        max_length=40, blank=True,
+        verbose_name='Метка',
+        help_text='Необязательная плашка на карточке, например «Выгодно».'
+    )
+    sort_order = models.IntegerField(
+        default=0,
+        verbose_name='Порядок сортировки',
+        help_text='Меньше — выше на странице.'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Создан')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='Обновлён')
+
+    class Meta:
+        verbose_name = 'Тариф'
+        verbose_name_plural = 'Тарифы'
+        ordering = ['sort_order', 'price']
+
+    def __str__(self):
+        return f'{self.name} — {self.price} ₽ / {self.duration_days} дн.'
+
+
 class Subscription(models.Model):
     class Status(models.TextChoices):
         ACTIVE = 'active', 'Активна'
@@ -523,6 +642,13 @@ class Subscription(models.Model):
         related_name='subscriptions',
         verbose_name='Пользователь',
         limit_choices_to={'role': 'user'}
+    )
+    plan = models.ForeignKey(
+        Plan,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='subscriptions',
+        verbose_name='Тариф'
     )
     start_date = models.DateField(
         default=timezone.now,
@@ -549,7 +675,7 @@ class Subscription(models.Model):
     )
     payment_method = models.CharField(
         max_length=20,
-        default='sbp',
+        default='umoney',
         verbose_name='Способ оплаты'
     )
     payment_id = models.CharField(

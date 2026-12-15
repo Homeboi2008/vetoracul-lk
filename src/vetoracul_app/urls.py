@@ -65,6 +65,7 @@ urlpatterns = [
 
     # Подписка
     path('subscription/', views.SubscriptionView.as_view(), name='subscription'),
+    path('subscription/trial/start/', views.StartTrialView.as_view(), name='start_trial'),
     path('subscription/create/', views.CreateSubscriptionView.as_view(), name='create_subscription'),
 
     # Ветеринар

@@ -5,7 +5,16 @@ from django.contrib.auth.admin import UserAdmin
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 
-from .models import User, Pet, Diagnosis, Document, Reminder, Subscription, PetCoOwner
+from .models import User, Pet, Diagnosis, Document, Reminder, Subscription, PetCoOwner, Plan
+
+
+@admin.register(Plan)
+class PlanAdmin(admin.ModelAdmin):
+    list_display = ('name', 'price', 'duration_days', 'badge', 'is_active', 'sort_order')
+    list_filter = ('is_active', 'duration_days')
+    list_editable = ('price', 'is_active', 'sort_order')
+    search_fields = ('name', 'description')
+    ordering = ('sort_order', 'price')
 
 
 @admin.register(User)
@@ -147,7 +156,7 @@ class ReminderAdmin(admin.ModelAdmin):
 
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
-    list_display = ('user', 'start_date', 'end_date', 'is_active', 'status', 'payment_amount', 'payment_method', 'created_at')
+    list_display = ('user', 'plan', 'start_date', 'end_date', 'is_active', 'status', 'payment_amount', 'payment_method', 'created_at')
     list_filter = ('status', 'is_active', 'payment_method', 'start_date', 'end_date')
     search_fields = ('user__username', 'user__first_name', 'user__last_name', 'payment_id')
     autocomplete_fields = ('user',)

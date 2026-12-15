@@ -20,9 +20,10 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
 
 
-from .models import Subscription, EmailVerificationCode, User, Pet, Reminder, Folder, Document, VetAccess, VetAccessRequest, VetInviteToken, VetProfile
+from .models import Subscription, EmailVerificationCode, User, Pet, Reminder, Folder, Document, VetAccess, VetAccessRequest, VetInviteToken, VetProfile, Plan
 from .forms import CustomUserCreationForm, CustomAuthenticationForm, CustomPasswordResetForm, CustomSetPasswordForm, VerificationCodeForm, PetForm, FolderForm, DocumentUploadForm, VetRegistrationForm, ResendCodeByEmailForm, VetProfileInfoForm, VetUserForm
 from .pdf_export import PetCardPDF
+from .mixins import SubscriptionRequiredMixin, subscription_required
 
 
 logger = logging.getLogger(__name__)
@@ -96,10 +97,8 @@ def _send_pending_reminder_notifications(user=None):
 
 
 class SubscriptionView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
-    """
-    Страница управления подпиской.
-    Доступна только обычным пользователям (не ветеринарам).
-    """
+    """Страница управления подпиской и выбора тарифа.
+    Доступна только обычным пользователям (не ветеринарам)."""
     template_name = 'subscription.html'
 
     def test_func(self):
@@ -107,48 +106,87 @@ class SubscriptionView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        from .models import Plan
         user = self.request.user
-        # Берём первую активную подписку (по задумке она должна быть одна, но может быть несколько)
-        active_sub = user.subscriptions.filter(is_active=True).first()
-        context['active_subscription'] = active_sub
+        context['active_subscription'] = (
+            user.subscriptions.filter(is_active=True).order_by('-end_date').first()
+        )
+        context['plans'] = Plan.objects.filter(is_active=True)
+        context['access'] = user.access_status()
+        context['can_start_trial'] = user.can_start_trial
+        context['trial_days'] = user.TRIAL_DAYS
         return context
 
 
-class CreateSubscriptionView(LoginRequiredMixin, UserPassesTestMixin, View):
-    """
-    Обработчик оплаты подписки.
-    Если активная подписка есть – продлевает её на 30 дней.
-    Если нет – создаёт новую с началом сегодня.
-    """
+class StartTrialView(LoginRequiredMixin, UserPassesTestMixin, View):
+    """Однократная активация бесплатного пробного периода (без оплаты)."""
     def test_func(self):
         return self.request.user.role == 'user'
 
     def post(self, request, *args, **kwargs):
         user = request.user
-        active_sub = user.subscriptions.filter(is_active=True).first()
+        if not user.can_start_trial:
+            messages.info(request, 'Пробный период уже был использован на этом аккаунте.')
+            return redirect('subscription')
+        user.start_trial()
+        messages.success(
+            request,
+            f'Пробный период на {user.TRIAL_DAYS} дней активирован — '
+            f'он действует до {user.trial_ends_at.strftime("%d.%m.%Y")}.'
+        )
+        return redirect('home')
+
+
+class CreateSubscriptionView(LoginRequiredMixin, UserPassesTestMixin, View):
+    """Оформление/продление подписки по выбранному тарифу.
+
+    ВНИМАНИЕ (Этап 2): здесь стоит временная заглушка — подписка
+    активируется сразу по нажатию кнопки. На следующем этапе этот шаг
+    заменяется на редирект в ЮMoney (Quickpay) и активацию только после
+    подтверждения оплаты. Пока сохранено поведение предшественника,
+    чтобы можно было проверить логику доступа и продления по сроку тарифа.
+    """
+    def test_func(self):
+        return self.request.user.role == 'user'
+
+    def post(self, request, *args, **kwargs):
+        from .models import Plan
+        user = request.user
+        plan = Plan.objects.filter(pk=request.POST.get('plan_id'), is_active=True).first()
+        if plan is None:
+            messages.error(request, 'Тариф не найден. Выберите корректный тариф.')
+            return redirect('subscription')
+
+        # --- TODO Этап 2: заменить на создание счёта и редирект в ЮMoney ---
+        today = timezone.now().date()
+        active_sub = user.subscriptions.filter(
+            is_active=True, end_date__gte=today
+        ).order_by('-end_date').first()
 
         if active_sub:
-            # Продлеваем существующую подписку
-            active_sub.end_date += timedelta(days=30)
+            # Продлеваем существующую активную подписку от её конца.
+            active_sub.end_date = active_sub.end_date + timedelta(days=plan.duration_days)
+            active_sub.plan = plan
+            active_sub.payment_amount = plan.price
+            active_sub.payment_method = 'umoney'
             active_sub.save()
             messages.success(request, f'Подписка продлена до {active_sub.end_date}.')
         else:
-            # Создаём новую подписку
-            start_date = timezone.now().date()
-            end_date = start_date + timedelta(days=30)
+            end_date = today + timedelta(days=plan.duration_days)
             Subscription.objects.create(
                 user=user,
-                start_date=start_date,
+                plan=plan,
+                start_date=today,
                 end_date=end_date,
                 is_active=True,
                 status=Subscription.Status.ACTIVE,
-                payment_amount=200.00,
-                payment_method='sbp',                 # СБП
-                payment_id=f'mock_{int(timezone.now().timestamp())}',  # заглушка ID платежа
+                payment_amount=plan.price,
+                payment_method='umoney',
+                payment_id=f'mock_{int(timezone.now().timestamp())}',
             )
-            messages.success(request, f'Подписка оформлена до {end_date}.')
+            messages.success(request, f'Подписка «{plan.name}» оформлена до {end_date}.')
 
-        return redirect('subscription')  # имя URL-маршрута для страницы подписки
+        return redirect('subscription')
     
 
 class RegisterView(CreateView):
@@ -297,7 +335,7 @@ class ResendCodeView(View):
 
 # ---------- Папки ----------
 
-class FolderListView(LoginRequiredMixin, ListView):
+class FolderListView(SubscriptionRequiredMixin, ListView):
     """Список папок пользователя (личный кабинет)."""
     model = Folder
     template_name = 'cabinet/folder_list.html'
@@ -307,7 +345,7 @@ class FolderListView(LoginRequiredMixin, ListView):
         return Folder.objects.filter(owner=self.request.user, parent__isnull=True)
 
 
-class FolderCreateView(LoginRequiredMixin, CreateView):
+class FolderCreateView(SubscriptionRequiredMixin, CreateView):
     model = Folder
     form_class = FolderForm
     template_name = 'cabinet/folder_form.html'
@@ -331,7 +369,7 @@ class FolderCreateView(LoginRequiredMixin, CreateView):
         return super().form_valid(form)
 
 
-class FolderUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+class FolderUpdateView(SubscriptionRequiredMixin, UserPassesTestMixin, UpdateView):
     model = Folder
     form_class = FolderForm
     template_name = 'cabinet/folder_form.html'
@@ -346,7 +384,7 @@ class FolderUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
         return kwargs
 
 
-class FolderDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+class FolderDeleteView(SubscriptionRequiredMixin, UserPassesTestMixin, DeleteView):
     model = Folder
     template_name = 'cabinet/folder_confirm_delete.html'
 
@@ -361,7 +399,7 @@ class FolderDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
         return reverse('home') + '#documents'
 
 
-class FolderDetailView(LoginRequiredMixin, UserPassesTestMixin, ListView):
+class FolderDetailView(SubscriptionRequiredMixin, UserPassesTestMixin, ListView):
     """Просмотр содержимого папки: подпапки + документы."""
     template_name = 'cabinet/folder_detail.html'
     context_object_name = 'documents'
@@ -385,7 +423,7 @@ class FolderDetailView(LoginRequiredMixin, UserPassesTestMixin, ListView):
 
 # ---------- Корзина ----------
 
-class TrashListView(LoginRequiredMixin, ListView):
+class TrashListView(SubscriptionRequiredMixin, ListView):
     """Список удалённых документов пользователя (только его питомцев)."""
     model = Document
     template_name = 'cabinet/trash.html'
@@ -402,7 +440,7 @@ class TrashListView(LoginRequiredMixin, ListView):
         )
 
 
-class DocumentRestoreView(LoginRequiredMixin, View):
+class DocumentRestoreView(SubscriptionRequiredMixin, View):
     def post(self, request, pk):
         doc = get_object_or_404(Document, pk=pk)
         if request.user.is_superuser:
@@ -417,7 +455,7 @@ class DocumentRestoreView(LoginRequiredMixin, View):
         return redirect(reverse('home') + '#documents')
 
 
-class DocumentPermanentDeleteView(LoginRequiredMixin, View):
+class DocumentPermanentDeleteView(SubscriptionRequiredMixin, View):
     def post(self, request, pk):
         doc = get_object_or_404(Document, pk=pk)
         if request.user.is_superuser:
@@ -434,7 +472,7 @@ class DocumentPermanentDeleteView(LoginRequiredMixin, View):
         return redirect(reverse('home') + '#documents')
     
 
-class DocumentSoftDeleteView(LoginRequiredMixin, View):
+class DocumentSoftDeleteView(SubscriptionRequiredMixin, View):
     def post(self, request, pk):
         doc = get_object_or_404(Document, pk=pk)
         if request.user.is_superuser:
@@ -448,7 +486,7 @@ class DocumentSoftDeleteView(LoginRequiredMixin, View):
         messages.success(request, 'Документ перемещён в корзину.')
         return redirect(reverse('home') + '#documents')
 
-class PetListView(LoginRequiredMixin, ListView):
+class PetListView(SubscriptionRequiredMixin, ListView):
     """Список питомцев пользователя (свои + где он совладелец)."""
     model = Pet
     template_name = 'pets/pet_list.html'
@@ -463,7 +501,7 @@ class PetListView(LoginRequiredMixin, ListView):
         ).distinct().order_by('name')
 
 
-class PetCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
+class PetCreateView(SubscriptionRequiredMixin, UserPassesTestMixin, CreateView):
     model = Pet
     form_class = PetForm
     template_name = 'pets/pet_form.html'
@@ -484,7 +522,7 @@ class PetCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
         return super().form_valid(form)
 
 
-class PetDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
+class PetDetailView(SubscriptionRequiredMixin, UserPassesTestMixin, DetailView):
     model = Pet
     template_name = 'pets/pet_detail.html'
     context_object_name = 'pet'
@@ -503,7 +541,7 @@ class PetDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         return ctx
 
 
-class PetUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+class PetUpdateView(SubscriptionRequiredMixin, UserPassesTestMixin, UpdateView):
     model = Pet
     form_class = PetForm
     template_name = 'pets/pet_form.html'
@@ -522,7 +560,7 @@ class PetUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
         return super().form_valid(form)
 
 
-class PetDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+class PetDeleteView(SubscriptionRequiredMixin, UserPassesTestMixin, DeleteView):
     model = Pet
     template_name = 'pets/pet_confirm_delete.html'
     success_url = reverse_lazy('pet_list')
@@ -568,7 +606,7 @@ class PetAccessMixin(LoginRequiredMixin):
 
 # ---------- ДИАГНОЗЫ ----------
 
-class DiagnosisCreateView(PetAccessMixin, CreateView):
+class DiagnosisCreateView(SubscriptionRequiredMixin, PetAccessMixin, CreateView):
     model = Diagnosis
     form_class = DiagnosisForm
     template_name = 'pets/diagnosis_form.html'
@@ -611,7 +649,7 @@ class DiagnosisCreateView(PetAccessMixin, CreateView):
         return ctx
 
 
-class DiagnosisUpdateView(LoginRequiredMixin, UpdateView):
+class DiagnosisUpdateView(SubscriptionRequiredMixin, UpdateView):
     model = Diagnosis
     form_class = DiagnosisForm
     template_name = 'pets/diagnosis_form.html'
@@ -663,7 +701,7 @@ class DiagnosisUpdateView(LoginRequiredMixin, UpdateView):
         return ctx
 
 
-class DiagnosisDeleteView(LoginRequiredMixin, DeleteView):
+class DiagnosisDeleteView(SubscriptionRequiredMixin, DeleteView):
     model = Diagnosis
     template_name = 'pets/confirm_delete.html'
 
@@ -694,7 +732,7 @@ class DiagnosisDeleteView(LoginRequiredMixin, DeleteView):
 
 # ---------- ДОКУМЕНТЫ ----------
 
-class DocumentCreateView(PetAccessMixin, CreateView):
+class DocumentCreateView(SubscriptionRequiredMixin, PetAccessMixin, CreateView):
     model = Document
     form_class = DocumentForm
     template_name = 'pets/document_form.html'
@@ -720,7 +758,7 @@ class DocumentCreateView(PetAccessMixin, CreateView):
         return reverse('home') + '#documents'
 
 
-class DocumentUpdateView(LoginRequiredMixin, UpdateView):
+class DocumentUpdateView(SubscriptionRequiredMixin, UpdateView):
     model = Document
     form_class = DocumentForm
     template_name = 'pets/document_form.html'
@@ -757,7 +795,7 @@ class DocumentUpdateView(LoginRequiredMixin, UpdateView):
 
 # ---------- НАПОМИНАНИЯ ----------
 
-class ReminderCreateView(PetAccessMixin, CreateView):
+class ReminderCreateView(SubscriptionRequiredMixin, PetAccessMixin, CreateView):
     model = Reminder
     form_class = ReminderForm
     template_name = 'pets/reminder_form.html'
@@ -778,7 +816,7 @@ class ReminderCreateView(PetAccessMixin, CreateView):
         return ctx
 
 
-class ReminderUpdateView(LoginRequiredMixin, UpdateView):
+class ReminderUpdateView(SubscriptionRequiredMixin, UpdateView):
     model = Reminder
     form_class = ReminderForm
     template_name = 'pets/reminder_form.html'
@@ -808,7 +846,7 @@ class ReminderUpdateView(LoginRequiredMixin, UpdateView):
         return ctx
 
 
-class ReminderDeleteView(LoginRequiredMixin, DeleteView):
+class ReminderDeleteView(SubscriptionRequiredMixin, DeleteView):
     model = Reminder
     template_name = 'pets/confirm_delete.html'
 
@@ -862,6 +900,7 @@ from django.contrib.auth.decorators import login_required
 
 
 @login_required
+@subscription_required
 def home_view(request):
     """Главная страница пользователя. Ветеринар редиректится в свой кабинет."""
     if request.user.role == 'vet':
@@ -936,6 +975,7 @@ def home_view(request):
 
 
 @login_required
+@subscription_required
 def document_move(request, pk):
     """POST — перемещает документ в папку (или из папки)."""
     if request.method != 'POST':
@@ -1036,6 +1076,7 @@ from django.http import JsonResponse, FileResponse, Http404
 
 
 @login_required
+@subscription_required
 def document_share(request, pk):
     """POST — генерирует (или возвращает) публичную ссылку на документ."""
     if request.method != 'POST':
@@ -1088,6 +1129,7 @@ def document_public(request, token):
     )
     
 @login_required
+@subscription_required
 def document_unshare(request, pk):
     if request.method != 'POST':
         return JsonResponse({'error': 'Только POST'}, status=405)
@@ -1101,6 +1143,7 @@ def document_unshare(request, pk):
     return JsonResponse({'ok': True})
 
 @login_required
+@subscription_required
 def user_search(request):
     """AJAX-поиск пользователей по email/имени для Select2."""
     q = request.GET.get('q', '').strip()
@@ -1204,6 +1247,7 @@ def vet_patient_search(request):
 
 
 @login_required
+@subscription_required
 def vet_request_access(request, pet_pk):
     """POST — создать заявку на доступ к питомцу."""
     if request.user.role != 'vet':
@@ -1243,6 +1287,7 @@ def vet_request_access(request, pet_pk):
 
 
 @login_required
+@subscription_required
 def vet_requests_list(request):
     """Список заявок текущего ветеринара и выданных доступов."""
     if request.user.role != 'vet':
@@ -1258,6 +1303,7 @@ def vet_requests_list(request):
 
 
 @login_required
+@subscription_required
 def vet_access_respond(request, pk, action):
     """POST — владелец одобряет/отклоняет заявку ветеринара."""
     if request.method != 'POST':
@@ -1288,6 +1334,7 @@ def vet_access_respond(request, pk, action):
 
 
 @login_required
+@subscription_required
 def reminder_update_status(request, pk):
     """POST — быстрое обновление статуса прошедшего напоминания из уведомлений."""
     if request.method != 'POST':
@@ -1683,6 +1730,7 @@ import zipfile
 
 
 @login_required
+@subscription_required
 def documents_zip_download(request):
     """
     Скачать все документы пользователя одним ZIP-архивом.
