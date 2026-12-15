@@ -67,6 +67,10 @@ urlpatterns = [
     path('subscription/', views.SubscriptionView.as_view(), name='subscription'),
     path('subscription/trial/start/', views.StartTrialView.as_view(), name='start_trial'),
     path('subscription/create/', views.CreateSubscriptionView.as_view(), name='create_subscription'),
+    path('subscription/auto-renew/', views.ToggleAutoRenewView.as_view(), name='toggle_auto_renew'),
+    # Оплата ЮKassa: возврат пользователя и вебхук событий по платежам
+    path('payment/status/<str:label>/', views.payment_status, name='payment_status'),
+    path('payments/yookassa/notify/', views.yookassa_notify, name='yookassa_notify'),
 
     # Ветеринар
     path('vet/', views.VetDashboardView.as_view(), name='vet_dashboard'),

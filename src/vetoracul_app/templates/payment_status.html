@@ -1,0 +1,40 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Статус оплаты — ВетЭнигма</title>
+    <style>
+        body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;margin:0;padding:40px 16px;color:#111827;}
+        .card{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:32px;box-shadow:0 6px 24px rgba(0,0,0,.06);text-align:center;}
+        h1{font-size:22px;margin:0 0 8px;}
+        p{color:#4b5563;line-height:1.5;}
+        a.btn{display:inline-block;margin-top:20px;background:#7c3aed;color:#fff;text-decoration:none;padding:12px 22px;border-radius:12px;}
+    </style>
+</head>
+<body>
+<div class="card">
+    {% if payment.status == 'succeeded' %}
+        <h1>✅ Оплата получена</h1>
+        <p>Спасибо! Подписка активирована. Можно возвращаться в сервис.</p>
+        {% if renew_without_card %}
+            <p style="background:#fef3c7; color:#92400e; padding:12px 16px; border-radius:12px; text-align:left;">
+                ⚠️ Вы просили включить автопродление, но карта не была сохранена —
+                скорее всего, на странице оплаты не была отмечена галочка сохранения карты.
+                Автопродление не включено. Чтобы его активировать, оплатите продление
+                ещё раз с отмеченной галочкой сохранения карты на форме ЮKassa.
+            </p>
+        {% endif %}
+        <a class="btn" href="{% url 'home' %}">Перейти в сервис</a>
+    {% elif payment.status == 'failed' %}
+        <h1>⚠️ Платёж не зачислен</h1>
+        <p>К сожалению, сумма платежа оказалась меньше стоимости тарифа, поэтому подписка не активирована. Если деньги списались полностью — напишите в поддержку, мы разберёмся.</p>
+        <a class="btn" href="{% url 'subscription' %}">Выбрать тариф</a>
+    {% else %}
+        <h1>⏳ Ожидаем подтверждение оплаты</h1>
+        <p>Если вы оплатили, доступ активируется автоматически в течение пары минут после подтверждения платёжной системой. Обновите страницу чуть позже.</p>
+        <a class="btn" href="{% url 'subscription' %}">К тарифам</a>
+    {% endif %}
+</div>
+</body>
+</html>

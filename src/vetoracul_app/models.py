@@ -1,5 +1,6 @@
 import random
 import string
+import uuid
 from datetime import timedelta
 from django.db import models
 from django.utils import timezone
@@ -675,8 +676,13 @@ class Subscription(models.Model):
     )
     payment_method = models.CharField(
         max_length=20,
-        default='umoney',
+        default='yookassa',
         verbose_name='Способ оплаты'
+    )
+    auto_renew = models.BooleanField(
+        default=False,
+        verbose_name='Автопродление',
+        help_text='Продлевать подписку автосписанием с привязанной карты.'
     )
     payment_id = models.CharField(
         max_length=100,
@@ -712,7 +718,121 @@ class Subscription(models.Model):
     def days_left(self):
         delta = self.end_date - timezone.now().date()
         return delta.days
-    
+
+
+class Payment(models.Model):
+    """Счёт на оплату подписки через ЮKassa.
+
+    Создаётся при выборе тарифа, содержит уникальную метку label (кладётся
+    в metadata счёта ЮKassa), по которой вебхук сопоставляется с этим
+    счётом. Подписка активируется ТОЛЬКО после подтверждения оплаты через
+    API ЮKassa, а не по возврату пользователя на сайт.
+    """
+    class Status(models.TextChoices):
+        WAITING = 'waiting', 'Ожидает оплаты'
+        SUCCEEDED = 'succeeded', 'Оплачен'
+        FAILED = 'failed', 'Не оплачен'
+        REFUNDED = 'refunded', 'Возврат'
+
+    class Purpose(models.TextChoices):
+        FIRST = 'first', 'Первая оплата/продление вручную'
+        RENEWAL = 'renewal', 'Автосписание'
+
+    id = models.UUIDField(
+        primary_key=True, default=uuid.uuid4, editable=False
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name='payments', verbose_name='Пользователь'
+    )
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='payments', verbose_name='Подписка',
+        help_text='Подписка, к которой относится платёж (для автосписаний).'
+    )
+    purpose = models.CharField(
+        max_length=12, choices=Purpose.choices,
+        default=Purpose.FIRST, verbose_name='Назначение платежа'
+    )
+    auto_renew_requested = models.BooleanField(
+        default=False,
+        verbose_name='Запрошено автопродление',
+        help_text='Пользователь отметил автопродление при оплате.'
+    )
+    plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True,
+        related_name='payments', verbose_name='Тариф'
+    )
+    amount = models.DecimalField(
+        max_digits=8, decimal_places=2,
+        verbose_name='Сумма, ₽'
+    )
+    label = models.CharField(
+        max_length=64, unique=True, editable=False,
+        verbose_name='Метка платежа (label)'
+    )
+    status = models.CharField(
+        max_length=12, choices=Status.choices,
+        default=Status.WAITING, verbose_name='Статус'
+    )
+    operation_id = models.CharField(
+        max_length=64, blank=True,
+        verbose_name='ID платежа ЮKassa'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Создан')
+    paid_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='Оплачен'
+    )
+
+    class Meta:
+        verbose_name = 'Платёж'
+        verbose_name_plural = 'Платежи'
+        ordering = ['-created_at']
+
+    def save(self, *args, **kwargs):
+        if not self.label:
+            # Метка должна быть читаемой и <= 64 символов; uuid hex даёт её.
+            self.label = str(self.id).replace('-', '')[:64]
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'Платёж {self.label} — {self.amount} ₽ ({self.get_status_display()})'
+
+
+class SavedPaymentMethod(models.Model):
+    """Привязанный способ оплаты пользователя (токен ЮKassa).
+
+    Токен payment_method_id выдаётся ЮKassa при первом платеже с
+    save_payment_method=True и используется для автосписаний. Хранить сам
+    номер карты мы не можем и не должны — только токен платёжной системы.
+    """
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE,
+        related_name='saved_payment_method', verbose_name='Пользователь'
+    )
+    payment_method_id = models.CharField(
+        max_length=64, unique=True,
+        verbose_name='ID способа оплаты (токен ЮKassa)'
+    )
+    card_brand = models.CharField(
+        max_length=32, blank=True, verbose_name='Платёжная система'
+    )
+    card_last4 = models.CharField(
+        max_length=4, blank=True, verbose_name='Последние 4 цифры'
+    )
+    card_expiry = models.CharField(
+        max_length=7, blank=True, verbose_name='Срок карты (ММ/ГГ)'
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Привязана')
+
+    class Meta:
+        verbose_name = 'Привязанная карта'
+        verbose_name_plural = 'Привязанные карты'
+
+    def __str__(self):
+        brand = self.card_brand or 'карта'
+        return f'{self.user}: {brand} •••• {self.card_last4}'
+
 
 User = get_user_model()
 

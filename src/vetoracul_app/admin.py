@@ -5,7 +5,25 @@ from django.contrib.auth.admin import UserAdmin
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
 
-from .models import User, Pet, Diagnosis, Document, Reminder, Subscription, PetCoOwner, Plan
+from .models import User, Pet, Diagnosis, Document, Reminder, Subscription, PetCoOwner, Plan, Payment, SavedPaymentMethod
+
+
+@admin.register(SavedPaymentMethod)
+class SavedPaymentMethodAdmin(admin.ModelAdmin):
+    list_display = ('user', 'card_brand', 'card_last4', 'card_expiry', 'created_at')
+    search_fields = ('user__username', 'user__email', 'payment_method_id')
+    autocomplete_fields = ('user',)
+    readonly_fields = ('payment_method_id', 'card_brand', 'card_last4', 'card_expiry', 'created_at')
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = ('label', 'user', 'plan', 'amount', 'purpose', 'status', 'created_at', 'paid_at')
+    list_filter = ('status', 'purpose', 'created_at')
+    search_fields = ('label', 'operation_id', 'user__username', 'user__email')
+    autocomplete_fields = ('user',)
+    readonly_fields = ('id', 'label', 'created_at', 'paid_at')
+    ordering = ('-created_at',)
 
 
 @admin.register(Plan)
@@ -156,13 +174,13 @@ class ReminderAdmin(admin.ModelAdmin):
 
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
-    list_display = ('user', 'plan', 'start_date', 'end_date', 'is_active', 'status', 'payment_amount', 'payment_method', 'created_at')
-    list_filter = ('status', 'is_active', 'payment_method', 'start_date', 'end_date')
+    list_display = ('user', 'plan', 'start_date', 'end_date', 'is_active', 'status', 'auto_renew', 'payment_amount', 'payment_method', 'created_at')
+    list_filter = ('status', 'is_active', 'auto_renew', 'payment_method', 'start_date', 'end_date')
     search_fields = ('user__username', 'user__first_name', 'user__last_name', 'payment_id')
     autocomplete_fields = ('user',)
     readonly_fields = ('created_at', 'updated_at')
     ordering = ('-start_date',)
-    actions = ['activate_selected', 'deactivate_selected']
+    actions = ['activate_selected', 'deactivate_selected', 'enable_auto_renew', 'disable_auto_renew']
 
     @admin.action(description='Активировать выбранные подписки')
     def activate_selected(self, request, queryset):
@@ -178,6 +196,16 @@ class SubscriptionAdmin(admin.ModelAdmin):
     def deactivate_selected(self, request, queryset):
         queryset.update(is_active=False, status=Subscription.Status.CANCELLED)
         self.message_user(request, f'Деактивировано {queryset.count()} подписок.')
+
+    @admin.action(description='Включить автопродление выбранных подписок')
+    def enable_auto_renew(self, request, queryset):
+        n = queryset.update(auto_renew=True)
+        self.message_user(request, f'Автопродление включено у {n} подписок.')
+
+    @admin.action(description='Выключить автопродление выбранных подписок')
+    def disable_auto_renew(self, request, queryset):
+        n = queryset.update(auto_renew=False)
+        self.message_user(request, f'Автопродление выключено у {n} подписок.')
         
 from .models import VetProfile, VetInviteToken
 

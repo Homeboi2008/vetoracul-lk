@@ -1,5 +1,5 @@
 from pathlib import Path
-from Config import DjangoSettings, DatabaseSettings, EmailSettings
+from Config import DjangoSettings, DatabaseSettings, EmailSettings, YooKassaSettings
 from django.contrib import messages
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -136,3 +136,12 @@ MESSAGE_TAGS = {
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+
+# --- ЮKassa: приём оплаты подписки (HTTP API) ---
+YOOKASSA_SHOP_ID = YooKassaSettings.SHOP_ID
+YOOKASSA_SECRET_KEY = YooKassaSettings.SECRET_KEY
+YOOKASSA_API_URL = YooKassaSettings.API_URL
+YOOKASSA_TAX_SYSTEM = YooKassaSettings.TAX_SYSTEM
+YOOKASSA_VAT_CODE = YooKassaSettings.VAT_CODE
+YOOKASSA_FALLBACK_RECEIPT_EMAIL = YooKassaSettings.FALLBACK_RECEIPT_EMAIL

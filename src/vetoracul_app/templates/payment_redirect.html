@@ -1,0 +1,20 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Переход к оплате…</title>
+</head>
+<body onload="document.getElementById('yoomoney-form').submit();">
+    <p style="font-family:system-ui,sans-serif; text-align:center; margin-top:40px;">
+        Перенаправляем вас на защищённую страницу оплаты ЮMoney…<br>
+        Если ничего не произошло, нажмите кнопку ниже.
+    </p>
+    <form id="yoomoney-form" method="POST" action="{{ form_url }}"
+          style="text-align:center;">
+        {% for name, value in fields.items %}
+            <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <button type="submit">Перейти к оплате</button>
+    </form>
+</body>
+</html>

@@ -4,7 +4,7 @@ from io import BytesIO
 from datetime import timedelta
 
 from django.views.generic import TemplateView, View, CreateView, FormView, ListView, UpdateView, DeleteView, DetailView
-from django.shortcuts import redirect, get_object_or_404
+from django.shortcuts import redirect, get_object_or_404, render
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.auth.views import LoginView, LogoutView, PasswordResetView, PasswordResetConfirmView, PasswordResetDoneView, PasswordResetCompleteView
 from django.contrib.auth import login
@@ -16,11 +16,12 @@ from django.utils import timezone
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.http import HttpResponse
+from django.views.decorators.csrf import csrf_exempt
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
 
 
-from .models import Subscription, EmailVerificationCode, User, Pet, Reminder, Folder, Document, VetAccess, VetAccessRequest, VetInviteToken, VetProfile, Plan
+from .models import Subscription, EmailVerificationCode, User, Pet, Reminder, Folder, Document, VetAccess, VetAccessRequest, VetInviteToken, VetProfile, Plan, Payment, SavedPaymentMethod
 from .forms import CustomUserCreationForm, CustomAuthenticationForm, CustomPasswordResetForm, CustomSetPasswordForm, VerificationCodeForm, PetForm, FolderForm, DocumentUploadForm, VetRegistrationForm, ResendCodeByEmailForm, VetProfileInfoForm, VetUserForm
 from .pdf_export import PetCardPDF
 from .mixins import SubscriptionRequiredMixin, subscription_required
@@ -106,16 +107,59 @@ class SubscriptionView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        from .models import Plan
+        from .models import Plan, SavedPaymentMethod
         user = self.request.user
-        context['active_subscription'] = (
+        active_sub = (
             user.subscriptions.filter(is_active=True).order_by('-end_date').first()
         )
+        context['active_subscription'] = active_sub
         context['plans'] = Plan.objects.filter(is_active=True)
         context['access'] = user.access_status()
         context['can_start_trial'] = user.can_start_trial
         context['trial_days'] = user.TRIAL_DAYS
+        # --- Автопродление и история ---
+        context['auto_renew_on'] = bool(active_sub and active_sub.auto_renew)
+        context['saved_card'] = SavedPaymentMethod.objects.filter(user=user).first()
+        context['payment_history'] = (
+            user.payments.select_related('plan')
+            .order_by('-created_at')[:24]
+        )
         return context
+
+
+class ToggleAutoRenewView(LoginRequiredMixin, UserPassesTestMixin, View):
+    """Включить/выключить автопродление активной подписки."""
+    def test_func(self):
+        return self.request.user.role == 'user'
+
+    def post(self, request, *args, **kwargs):
+        from .models import SavedPaymentMethod
+        user = request.user
+        sub = user.subscriptions.filter(is_active=True).order_by('-end_date').first()
+        if sub is None:
+            messages.info(request, 'Сначала оформите подписку.')
+            return redirect('subscription')
+
+        want = request.POST.get('enabled') == '1'
+        if want and not SavedPaymentMethod.objects.filter(user=user).exists():
+            messages.warning(
+                request,
+                'Автопродление недоступно: нет привязанной карты. Отметьте '
+                '«автопродление» при следующей оплате — карта будет сохранена.'
+            )
+            return redirect('subscription')
+
+        sub.auto_renew = want
+        sub.save(update_fields=['auto_renew'])
+        messages.success(
+            request,
+            'Автопродление включено — подписка будет продлеваться автоматически '
+            f'({sub.end_date:%d.%m.%Y} спишется {sub.payment_amount} ₽).'
+            if want else
+            'Автопродление выключено. Доступ действует до '
+            f'{sub.end_date:%d.%m.%Y}, после чего потребует ручной оплаты.'
+        )
+        return redirect('subscription')
 
 
 class StartTrialView(LoginRequiredMixin, UserPassesTestMixin, View):
@@ -138,56 +182,162 @@ class StartTrialView(LoginRequiredMixin, UserPassesTestMixin, View):
 
 
 class CreateSubscriptionView(LoginRequiredMixin, UserPassesTestMixin, View):
-    """Оформление/продление подписки по выбранному тарифу.
+    """Оформление оплаты подписки по выбранному тарифу через ЮKassa.
 
-    ВНИМАНИЕ (Этап 2): здесь стоит временная заглушка — подписка
-    активируется сразу по нажатию кнопки. На следующем этапе этот шаг
-    заменяется на редирект в ЮMoney (Quickpay) и активацию только после
-    подтверждения оплаты. Пока сохранено поведение предшественника,
-    чтобы можно было проверить логику доступа и продления по сроку тарифа.
+    Создаёт счёт через HTTP API ЮKassa и редиректит покупателя на
+    confirmation_url. Подписка активируется не здесь, а после подтверждения
+    оплаты (вебхук / опрос статуса через API).
     """
     def test_func(self):
         return self.request.user.role == 'user'
 
     def post(self, request, *args, **kwargs):
-        from .models import Plan
+        from . import yookassa
         user = request.user
         plan = Plan.objects.filter(pk=request.POST.get('plan_id'), is_active=True).first()
         if plan is None:
             messages.error(request, 'Тариф не найден. Выберите корректный тариф.')
             return redirect('subscription')
 
-        # --- TODO Этап 2: заменить на создание счёта и редирект в ЮMoney ---
-        today = timezone.now().date()
-        active_sub = user.subscriptions.filter(
-            is_active=True, end_date__gte=today
-        ).order_by('-end_date').first()
+        if not settings.YOOKASSA_SHOP_ID or not settings.YOOKASSA_SECRET_KEY:
+            messages.error(request, 'Оплата временно недоступна: платёжная система не настроена.')
+            return redirect('subscription')
 
-        if active_sub:
-            # Продлеваем существующую активную подписку от её конца.
-            active_sub.end_date = active_sub.end_date + timedelta(days=plan.duration_days)
-            active_sub.plan = plan
-            active_sub.payment_amount = plan.price
-            active_sub.payment_method = 'umoney'
-            active_sub.save()
-            messages.success(request, f'Подписка продлена до {active_sub.end_date}.')
-        else:
-            end_date = today + timedelta(days=plan.duration_days)
-            Subscription.objects.create(
-                user=user,
-                plan=plan,
-                start_date=today,
-                end_date=end_date,
-                is_active=True,
-                status=Subscription.Status.ACTIVE,
-                payment_amount=plan.price,
-                payment_method='umoney',
-                payment_id=f'mock_{int(timezone.now().timestamp())}',
+        # Для фискального чека ЮKassa требует email или телефон покупателя.
+        if not user.email:
+            messages.error(
+                request,
+                'Для оплаты укажите email в профиле — он нужен для кассового чека.'
             )
-            messages.success(request, f'Подписка «{plan.name}» оформлена до {end_date}.')
+            return redirect('profile')
 
-        return redirect('subscription')
-    
+        payment = Payment.objects.create(
+            user=user, plan=plan, amount=plan.price,
+            auto_renew_requested=bool(request.POST.get('auto_renew')),
+        )
+        status_url = request.build_absolute_uri(
+            reverse('payment_status', args=[payment.label])
+        )
+        try:
+            # Если пользователь просит автопродление — предлагаем сохранить карту.
+            resp = yookassa.create_payment(
+                payment, status_url, user.email,
+                save_payment_method=payment.auto_renew_requested,
+            )
+        except yookassa.YooKassaError:
+            payment.status = Payment.Status.FAILED
+            payment.save(update_fields=['status'])
+            messages.error(request, 'Не удалось создать счёт оплаты. Попробуйте позже.')
+            return redirect('subscription')
+
+        # Сохраняем id счёта ЮKassa (в поле operation_id) для последующей сверки.
+        payment.operation_id = resp.get('id', '')[:64]
+        payment.save(update_fields=['operation_id'])
+
+        confirm = (resp.get('confirmation') or {}).get('confirmation_url')
+        if not confirm:
+            messages.error(request, 'Платёжная система не вернула ссылку оплаты. Попробуйте позже.')
+            return redirect('subscription')
+        return redirect(confirm)
+
+
+def payment_status(request, label):
+    """Страница-приёмник возврата из ЮKassa (return_url).
+
+    Опрашивает API о статусе счёта: если оплата прошла, а вебхук ещё не
+    дошёл — активирует подписку прямо здесь (статус берётся из авторитетного
+    ответа API, не из URL).
+    """
+    payment = get_object_or_404(Payment, label=label)
+
+    if payment.status == Payment.Status.WAITING and payment.operation_id:
+        from . import yookassa
+        try:
+            obj = yookassa.get_payment(payment.operation_id)
+            if yookassa.is_paid_status(obj.get('status')) and yookassa.amount_matches(obj, payment):
+                from .payments import activate_subscription_for_payment
+                activate_subscription_for_payment(payment)
+                payment.refresh_from_db()
+        except yookassa.YooKassaError:
+            pass  # покажем «ожидание», страница обновляется повторно
+
+    context = {
+        'payment': payment,
+        'maybe_pending': payment.status == Payment.Status.WAITING,
+        # Просили автопродление, оплата прошла, но токен карты не пришёл
+        # (покупатель не подтвердил сохранение карты на форме ЮKassa).
+        'renew_without_card': (
+            payment.status == Payment.Status.SUCCEEDED
+            and payment.auto_renew_requested
+            and not SavedPaymentMethod.objects.filter(user=payment.user).exists()
+        ),
+    }
+    return render(request, 'payment_status.html', context)
+
+
+@csrf_exempt
+def yookassa_notify(request):
+    """Вебхук ЮKassa о событиях по платежу.
+
+    Адрес настраивается в личном кабинете ЮKassa (HTTP-уведомления).
+    Тело вебхука НЕ подписано криптографически, поэтому статус оплаты
+    НИКОГДА не принимается из тела: по id платежа делаем GET к API ЮKassa
+    и активируем подписку только если API подтвердил succeeded/captured и
+    сумму. Так запрос нельзя подделать, даже зная формат вебхука.
+    """
+    from . import yookassa
+    if request.method != 'POST':
+        return HttpResponse('Method Not Allowed', status=405)
+
+    extracted = yookassa.extract_event_payment(request)
+    if not extracted:
+        return HttpResponse('OK')  # не наш формат — принимаем, чтобы не ретраили
+    event_type, obj = extracted
+
+    # Реагируем на успешные события оплаты и возврата.
+    if event_type not in ('payment.succeeded', 'payment.captured', 'refund.succeeded'):
+        return HttpResponse('OK')
+
+    # Возврат: объект события — refund, метки в нём нет; платёж ищем по
+    # ссылке payment_id (мы сохраняем её в operation_id при активации).
+    if event_type == 'refund.succeeded':
+        refund_of = obj.get('payment_id', '')
+        if not refund_of:
+            return HttpResponse('OK')
+        payment = Payment.objects.filter(operation_id=refund_of).first()
+        if payment is None:
+            logger.info('ЮKassa: возврат по неизвестному платежу %r.', refund_of)
+            return HttpResponse('OK')
+        from .payments import register_refund
+        if register_refund(payment, revoke_access=False):
+            logger.info('ЮKassa: возврат по платежу %s зафиксирован.', payment.label)
+        return HttpResponse('OK')
+
+    label = (obj.get('metadata') or {}).get('label', '')
+    payment = Payment.objects.filter(label=label).first()
+    if payment is None:
+        logger.info('ЮKassa: событие по неизвестной метке %r.', label)
+        return HttpResponse('OK')
+
+    kassa_id = obj.get('id', '')
+    # Авторитетное подтверждение статуса — через GET к API, не из тела вебхука.
+    try:
+        confirmed = yookassa.get_payment(kassa_id)
+    except yookassa.YooKassaError:
+        # Не смогли подтвердить — просим повторить доставку (5xx => ретрай).
+        return HttpResponse('Retry', status=503)
+
+    if (yookassa.is_paid_status(confirmed.get('status'))
+            and yookassa.amount_matches(confirmed, payment)):
+        payment.operation_id = kassa_id[:64]
+        payment.save(update_fields=['operation_id'])
+        from .payments import activate_subscription_for_payment
+        activate_subscription_for_payment(payment)
+    else:
+        logger.warning('ЮKassa: платёж %s не подтверждён как оплаченный (status=%s).',
+                       label, confirmed.get('status'))
+    return HttpResponse('OK')
+
 
 class RegisterView(CreateView):
     form_class = CustomUserCreationForm

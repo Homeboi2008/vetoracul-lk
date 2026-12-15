@@ -29,6 +29,69 @@
     {% endif %}
 </div>
 
+{# ---------- Автопродление (для активной платной подписки) ---------- #}
+{% if access.kind == 'paid' %}
+<div class="settings-card" style="max-width:760px; margin-bottom:24px;">
+    <h3 class="settings-group-title">🔄 Автопродление</h3>
+    {% if saved_card %}
+        <p>Карта: <strong>{{ saved_card.card_brand|default:'карта' }} •••• {{ saved_card.card_last4 }}</strong>
+           (действует до {{ saved_card.card_expiry }})</p>
+        <form method="post" action="{% url 'toggle_auto_renew' %}" style="margin-top:12px;">
+            {% csrf_token %}
+            <input type="hidden" name="enabled" value="{% if auto_renew_on %}0{% else %}1{% endif %}">
+            {% if auto_renew_on %}
+                <p style="color:#065f46;">✅ Включено: следующее списание —
+                   <strong>{{ active_subscription.end_date|date:"d.m.Y" }}</strong>,
+                   сумма <strong>{{ active_subscription.payment_amount|floatformat:0 }} ₽</strong>.</p>
+                <button class="btn btn-outline">Выключить автопродление</button>
+            {% else %}
+                <p style="color:#4b5563;">Выключено. Доступ закончится
+                   <strong>{{ active_subscription.end_date|date:"d.m.Y" }}</strong> и потребует ручной оплаты.</p>
+                <button class="btn btn-primary">Включить автопродление</button>
+            {% endif %}
+        </form>
+    {% else %}
+        <p style="color:#4b5563;">Нет привязанной карты — автопродление невозможно.
+           Карта сохраняется автоматически, если при оплате тарифа на странице ЮKassa
+           отмечено сохранение данных карты.</p>
+        {% if auto_renew_on %}
+            <p style="background:#fef3c7; color:#92400e; padding:10px 14px; border-radius:10px; font-size:14px;">
+                ⚠️ При этом автопродление для этой подписки помеченным включённым
+                (например, подписка создана вручную администратором). Без карты
+                продление не выполнится — планировщик снимет отметку при первой попытке.
+            </p>
+        {% endif %}
+    {% endif %}
+</div>
+{% endif %}
+
+{# ---------- История платежей ---------- #}
+{% if payment_history %}
+<div class="settings-card" style="max-width:760px; margin-bottom:24px;">
+    <h3 class="settings-group-title">🧾 История платежей</h3>
+    <table style="width:100%; border-collapse:collapse; font-size:14px;">
+        <tr style="text-align:left; color:#6b7280; border-bottom:1px solid #e5e7eb;">
+            <th style="padding:6px 4px;">Дата</th>
+            <th style="padding:6px 4px;">Тариф</th>
+            <th style="padding:6px 4px;">Сумма</th>
+            <th style="padding:6px 4px;">Тип</th>
+            <th style="padding:6px 4px;">Статус</th>
+        </tr>
+        {% for p in payment_history %}
+        <tr style="border-bottom:1px solid #f3f4f6;">
+            <td style="padding:6px 4px;">{{ p.created_at|date:"d.m.Y H:i" }}</td>
+            <td style="padding:6px 4px;">{{ p.plan.name|default:"—" }}</td>
+            <td style="padding:6px 4px;">{{ p.amount|floatformat:0 }} ₽</td>
+            <td style="padding:6px 4px;">{{ p.get_purpose_display }}</td>
+            <td style="padding:6px 4px;">
+                {% if p.status == 'succeeded' %}✅ {% elif p.status == 'waiting' %}⏳ {% elif p.status == 'refunded' %}↩ {% else %}✖ {% endif %}{{ p.get_status_display }}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+{% endif %}
+
 {# ---------- Пробный период (однократно) ---------- #}
 {% if can_start_trial %}
 <div class="settings-card" style="max-width:760px; margin-bottom:24px; border:1px dashed #7c3aed;">
@@ -61,6 +124,10 @@
         <form method="post" action="{% url 'create_subscription' %}" style="margin-top:16px;">
             {% csrf_token %}
             <input type="hidden" name="plan_id" value="{{ plan.id }}">
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#4b5563; margin-bottom:10px; cursor:pointer;">
+                <input type="checkbox" name="auto_renew" value="1">
+                Автопродление: продлевать автосписанием с карты
+            </label>
             <button class="btn btn-primary" style="width:100%;">
                 {% if access.kind == 'paid' %}Продлить · {{ plan.name }}{% else %}Оплатить · {{ plan.name }}{% endif %}
             </button>

@@ -27,4 +27,23 @@ class EmailSettings:
     EMAIL_USE_TLS = bool(int(env.get('EMAIL_USE_TLS')))
     EMAIL_USE_SSL = bool(int(env.get('EMAIL_USE_SSL')))
     DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+
+
+class YooKassaSettings:
+    """Приём оплаты подписки через ЮKassa (HTTP API счетов + вебхуки)."""
+    # Идентификатор магазина (shopId) из личного кабинета ЮKassa
+    SHOP_ID = env.get("YOOKASSA_SHOP_ID", "")
+    # Секретный ключ интеграции из личного кабинета ЮKassa
+    SECRET_KEY = env.get("YOOKASSA_SECRET_KEY", "")
+    # Базовый адрес API
+    API_URL = env.get("YOOKASSA_API_URL", "https://api.yookassa.ru/v3")
+    # Система налогообложения для фискального чека (54-ФЗ), если требуется:
+    # osn | usn_income | usn_income_outcome | patent | tax_agent | ..._income | ..._outcome
+    # Пусто — не передавать, магазин возьмёт СНО из своих настроек.
+    TAX_SYSTEM = env.get("YOOKASSA_TAX_SYSTEM", "")
+    # Ставка НДС в позиции чека (vat_code): 1 — без НДС (УСН/патент),
+    # 2 — 0%, 3 — 10%, 4 — 20%, 5 — 10/110, 6 — 20/120. По умолчанию 1.
+    VAT_CODE = env.get("YOOKASSA_VAT_CODE", "1")
+    # Резервный email покупателя для чека автосписания (если у юзера пустой)
+    FALLBACK_RECEIPT_EMAIL = env.get("YOOKASSA_FALLBACK_RECEIPT_EMAIL", "")
     
