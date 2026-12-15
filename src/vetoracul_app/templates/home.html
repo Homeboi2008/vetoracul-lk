@@ -429,6 +429,13 @@
                             <li class="menu-item" data-page="settings" onclick="switchPage('settings')">
                                 <span class="icon">⚙️</span><span>Параметры</span>
                             </li>
+                            {% if user.role != 'vet' %}
+                            <li class="menu-item">
+                                <a href="{% url 'subscription' %}" style="display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none;width:100%;">
+                                    <span class="icon">💳</span><span>Подписка</span>
+                                </a>
+                            </li>
+                            {% endif %}
                             {% if user.is_superuser %}
                                 <li class="menu-item">
                                     <a href="{% url 'admin_vet_invites' %}" style="display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none;width:100%;">

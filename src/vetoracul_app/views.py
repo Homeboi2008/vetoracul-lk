@@ -1699,31 +1699,27 @@ class ResendCodeByEmailView(FormView):
         messages.success(self.request, 'Новый код отправлен на ваш email.')
         return super().form_valid(form)
     
-@login_required
+# Информационно-правовые страницы публичны: гость должен иметь возможность
+# прочитать соглашение/политику до регистрации и оплаты (требования 152-ФЗ
+# и здравый смысл). Шаблоны не зависят от авторизации.
 def consent(request):
     return render(request, "terms/consent.html")
 
-@login_required
 def disclaimer(request):
     return render(request, "terms/disclaimer.html")
 
-@login_required
 def cookies(request):
     return render(request, "terms/cookies.html")
 
-@login_required
 def offer(request):
     return render(request, "terms/offer.html")
 
-@login_required
 def terms(request):
     return render(request, "terms/terms.html")
 
-@login_required
 def privacy(request):
     return render(request, "terms/privacy.html")
 
-@login_required
 def help_page(request):
     return render(request, "help.html")
 

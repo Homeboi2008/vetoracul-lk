@@ -1,0 +1,30 @@
+{# Компактный правовой подвал для страниц авторизации. #}
+{# Самодостаточный: свои стили, чтобы работать без основного CSS проекта. #}
+<footer class="auth-legal-footer">
+    <div class="alf-links">
+        <a href="{% url 'terms' %}">Пользовательское соглашение</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'privacy' %}">Политика ПДн</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'offer' %}">Публичная оферта</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'consent' %}">Согласие на обработку ПДн</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'cookies' %}">Cookies</a>
+        <span aria-hidden="true">·</span>
+        <a href="{% url 'disclaimer' %}">Важная информация</a>
+    </div>
+    <p class="alf-copy">© 2026 ВетЭнигма · ИП Курындина А.С. · ИНН 772607929584 · ОГРНИП 323774600350046
+        · <a href="mailto:vetoracul@yandex.ru">vetoracul@yandex.ru</a></p>
+</footer>
+<style>
+    .auth-legal-footer{
+        margin-top:auto; padding:18px 16px 26px; text-align:center;
+        font-size:12.5px; line-height:1.7; color:#6b7280;
+    }
+    .auth-legal-footer .alf-links a{color:#6b7280; text-decoration:none;}
+    .auth-legal-footer .alf-links a:hover{color:#7c3aed; text-decoration:underline;}
+    .auth-legal-footer .alf-links span{margin:0 6px; color:#d1d5db;}
+    .auth-legal-footer .alf-copy{margin:6px 0 0;}
+    .auth-legal-footer .alf-copy a{color:#6b7280;}
+</style>

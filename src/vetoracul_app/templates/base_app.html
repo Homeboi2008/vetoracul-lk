@@ -138,6 +138,13 @@
                                     </a>
                                 {% endif %}
                             </li>
+                            {% if user.role != 'vet' %}
+                            <li class="menu-item {% if url_name == 'subscription' or url_name == 'create_subscription' or url_name == 'toggle_auto_renew' %}active{% endif %}">
+                                <a href="{% url 'subscription' %}" style="display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none;width:100%;">
+                                    <span class="icon">💳</span><span>Подписка</span>
+                                </a>
+                            </li>
+                            {% endif %}
                             {% if user.is_superuser %}
                                 <li class="menu-item {% if url_name == 'admin_vet_invites' or url_name == 'admin_vet_invites_revoke' %}active{% endif %}">
                                     <a href="{% url 'admin_vet_invites' %}" style="display:flex;align-items:center;gap:14px;color:inherit;text-decoration:none;width:100%;">
@@ -258,5 +265,6 @@
             Все права защищены
         </div>
     </footer>
+    {% include 'partials/_cookie_banner.html' %}
 </body>
 </html>

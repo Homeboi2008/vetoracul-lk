@@ -209,7 +209,7 @@
                             <input type="checkbox" id="agreeTerms" required>
                             <span class="checkbox-custom"></span>
                             <span class="checkbox-text">
-                                Я согласен с <a href="#" onclick="event.preventDefault()">условиями использования</a> и <a href="#" onclick="event.preventDefault()">политикой конфиденциальности</a>
+                                Я согласен с <a href="{% url 'terms' %}" target="_blank" rel="noopener">условиями использования</a> и <a href="{% url 'privacy' %}" target="_blank" rel="noopener">политикой конфиденциальности</a>
                             </span>
                         </label>
                     </div>
@@ -334,5 +334,7 @@
         });
     </script>
     <script src={% static 'js/messages.js' %} type="text/javascript"></script>
+    {% include 'partials/_auth_footer.html' %}
+    {% include 'partials/_cookie_banner.html' %}
 </body>
 </html>

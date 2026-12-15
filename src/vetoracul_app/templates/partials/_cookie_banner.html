@@ -1,0 +1,53 @@
+{# Cookie-плашка: self-contained (стили + скрипт внутри). #}
+{# Показывается гостю до нажатия «Принимаю»; выбор хранится в cookie 1 год. #}
+<div id="cookie-banner" hidden>
+    <div class="cb-inner">
+        <p class="cb-text">
+            Мы используем файлы cookies, чтобы сервис работал корректно.
+            Продолжая пользоваться сайтом или нажав «Принимаю», вы соглашаетесь
+            с <a href="{% url 'cookies' %}">политикой использования cookies</a>.
+        </p>
+        <button type="button" class="cb-btn" onclick="acceptCookies()">Принимаю</button>
+    </div>
+</div>
+<style>
+    #cookie-banner{
+        position:fixed; left:0; right:0; bottom:0; z-index:9999;
+        background:#1f2937; color:#f9fafb; padding:14px 16px;
+        box-shadow:0 -4px 18px rgba(0,0,0,.18);
+    }
+    #cookie-banner .cb-inner{
+        max-width:960px; margin:0 auto; display:flex; align-items:center;
+        gap:16px; flex-wrap:wrap; justify-content:space-between;
+    }
+    #cookie-banner .cb-text{margin:0; font-size:14px; line-height:1.5;}
+    #cookie-banner .cb-text a{color:#c4b5fd; text-decoration:underline;}
+    #cookie-banner .cb-btn{
+        background:#7c3aed; color:#fff; border:none; border-radius:10px;
+        padding:10px 22px; font-size:14px; cursor:pointer; white-space:nowrap;
+    }
+    #cookie-banner .cb-btn:hover{background:#6d28d9;}
+    @media (max-width:640px){
+        #cookie-banner .cb-inner{flex-direction:column; align-items:stretch;}
+        #cookie-banner .cb-btn{width:100%;}
+    }
+</style>
+<script>
+    function getCookieValue(name){
+        var m = document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)');
+        return m ? m.pop() : '';
+    }
+    function acceptCookies(){
+        // 365 дней; SameSite=Lax достаточно для нашего случая.
+        var d = new Date(); d.setTime(d.getTime() + 365*24*60*60*1000);
+        document.cookie = 'cookie_consent=1; path=/; expires=' + d.toUTCString() + '; SameSite=Lax';
+        var el = document.getElementById('cookie-banner');
+        if (el) el.remove();
+    }
+    (function(){
+        if (!getCookieValue('cookie_consent')) {
+            var el = document.getElementById('cookie-banner');
+            if (el) el.hidden = false;
+        }
+    })();
+</script>
