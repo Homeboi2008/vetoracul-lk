@@ -4,6 +4,8 @@ class DjangoSettings:
     ALLOWED_HOSTS = env.get("ALLOWED_HOSTS", "127.0.0.1").split("||")
     CSRF_TRUSTED_ORIGINS = env.get("CSRF_TRUSTED_ORIGINS", "http://127.0.0.1:8000").split("||")
     SECRET_KEY = env.get("SECRET_KEY", "test-secret-key")
+    # Публичный базовый адрес сайта (для ссылок в письмах, например о списании)
+    SITE_URL = env.get("SITE_URL", "http://127.0.0.1:8000").rstrip("/")
     IS_PRODUCTION = int(env.get("IS_PRODUCTION", 0))
     if IS_PRODUCTION:
         STATIC_ROOT = env.get("STATIC_ROOT", "")

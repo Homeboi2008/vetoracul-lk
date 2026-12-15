@@ -684,6 +684,12 @@ class Subscription(models.Model):
         verbose_name='Автопродление',
         help_text='Продлевать подписку автосписанием с привязанной карты.'
     )
+    renewal_notified_at = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name='Уведомлены о ближайшем списании',
+        help_text='Отметка, что письмо-предупреждение об автосписании отправлено '
+                  '(сбрасывается при продлении).'
+    )
     payment_id = models.CharField(
         max_length=100,
         blank=True,
@@ -832,6 +838,55 @@ class SavedPaymentMethod(models.Model):
     def __str__(self):
         brand = self.card_brand or 'карта'
         return f'{self.user}: {brand} •••• {self.card_last4}'
+
+
+class ConsentEvent(models.Model):
+    """Журнал согласий и отказов пользователя (требование 376-ФЗ от 15.10.2025).
+
+    Фиксируем: когда, кем (сам пользователь / система / админ), какое действие
+    и по какому объекту. Записи не редактируются и не удаляются — это
+    доказательная база при спорах и проверках Роспотребнадзора.
+    """
+    class Action(models.TextChoices):
+        RENEW_ON = 'renew_on', 'Согласие на автопродление'
+        RENEW_OFF = 'renew_off', 'Отказ от автопродления'
+        CARD_SAVED = 'card_saved', 'Карта привязана'
+        CARD_REMOVED = 'card_removed', 'Карта удалена пользователем'
+        RENEW_AUTO_OFF = 'renew_auto_off', 'Автопродление снято системой'
+
+    class Actor(models.TextChoices):
+        USER = 'user', 'Пользователь'
+        SYSTEM = 'system', 'Система'
+        ADMIN = 'admin', 'Администратор'
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name='consent_events', verbose_name='Пользователь'
+    )
+    action = models.CharField(
+        max_length=20, choices=Action.choices, verbose_name='Событие'
+    )
+    actor = models.CharField(
+        max_length=10, choices=Actor.choices,
+        default=Actor.USER, verbose_name='Источник'
+    )
+    detail = models.CharField(
+        max_length=255, blank=True, verbose_name='Подробность'
+    )
+    ip_address = models.GenericIPAddressField(
+        null=True, blank=True, verbose_name='IP'
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True, verbose_name='Когда'
+    )
+
+    class Meta:
+        verbose_name = 'Событие согласия'
+        verbose_name_plural = 'Журнал согласий и отказов'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user}: {self.get_action_display()} ({self.created_at:%d.%m.%Y %H:%M})'
 
 
 User = get_user_model()

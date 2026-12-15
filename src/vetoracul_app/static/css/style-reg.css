@@ -30,8 +30,8 @@
 }
 
 html, body {
-  /* height: 100%; */
-  /* overflow: hidden; */
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -45,8 +45,8 @@ body {
 .reg-page {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  /* height: 100vh; */
-  /* overflow: hidden; */
+  height: 100vh;
+  overflow: hidden;
 }
 
 /* ===== ЛЕВАЯ КОЛОНКА — БРЕНДИНГ ===== */
@@ -709,13 +709,13 @@ body {
 .reg-page {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  /* height: 100vh; */
-  /* overflow: hidden; */
+  height: 100vh;
+  overflow: hidden;
 }
 
 html, body {
-  /* height: 100%; */
-  /* overflow: hidden; Запрещаем скролл всей страницы */
+  height: 100%;
+  overflow: hidden; /* Запрещаем скролл всей страницы */
 }
 
 /* Левая колонка — НЕ листается */

@@ -14,6 +14,23 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 
+def log_consent(user, action, actor='user', detail='', request=None):
+    """Записывает событие согласия/отказа в неизменяемый журнал (376-ФЗ)."""
+    from .models import ConsentEvent
+    ip = None
+    if request is not None:
+        xff = request.META.get('HTTP_X_FORWARDED_FOR')
+        ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR')
+    try:
+        ConsentEvent.objects.create(
+            user=user, action=action, actor=actor, detail=detail[:255], ip_address=ip
+        )
+    except Exception:
+        # Журнал не должен ронять бизнес-операцию, но терять его нельзя — пишем лог.
+        logger.exception('Не удалось записать событие согласия %s для #%s',
+                         action, getattr(user, 'pk', None))
+
+
 def activate_subscription_for_payment(payment):
     """Активирует/продлевает подписку пользователя за оплаченный платёж.
 
@@ -64,6 +81,8 @@ def activate_subscription_for_payment(payment):
             # истёкшей — возвращаем её в активное состояние.
             active_sub.is_active = True
             active_sub.status = Subscription.Status.ACTIVE
+            # Новый цикл подписки — разрешение на письмо-предупреждение снова.
+            active_sub.renewal_notified_at = None
             active_sub.save()
             target_sub = active_sub
         else:
@@ -99,6 +118,8 @@ def activate_subscription_for_payment(payment):
             user_id=locked.user_id).exists()
         if has_card:
             Subscription.objects.filter(pk=locked.subscription_id).update(auto_renew=True)
+            log_consent(user, 'renew_on', actor='user',
+                        detail=f'Чекбокс при оплате, платёж {locked.label}')
         else:
             logger.warning(
                 'Платёж %s: пользователь просил автопродление, но токен карты '
@@ -145,6 +166,9 @@ def _store_saved_card(payment):
     logger.info('Пользователь #%s: карта %s •••• %s %s.',
                 payment.user_id, spm.card_brand or '?', spm.card_last4 or '****',
                 'привязана' if created else 'обновлена')
+    if created:
+        log_consent(payment.user, 'card_saved', actor='system',
+                    detail=f'{spm.card_brand} •••• {spm.card_last4}, платёж {payment.label}')
     return True
 
 

@@ -61,6 +61,9 @@ class Command(BaseCommand):
             if spm is None:
                 sub.auto_renew = False
                 sub.save(update_fields=['auto_renew'])
+                from vetoracul_app.payments import log_consent
+                log_consent(sub.user, 'renew_auto_off', actor='system',
+                            detail=f'Карта не привязана, подписка #{sub.pk}')
                 self.stderr.write(self.style.WARNING(
                     f'  {label}: карта не привязана — автопродление снято'))
                 continue

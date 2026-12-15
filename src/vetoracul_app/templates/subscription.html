@@ -50,6 +50,12 @@
                 <button class="btn btn-primary">Включить автопродление</button>
             {% endif %}
         </form>
+        <form method="post" action="{% url 'delete_saved_card' %}" style="margin-top:10px;"
+              onsubmit="return confirm('Удалить привязанную карту? Автопродление будет отключено.');">
+            {% csrf_token %}
+            <button class="btn btn-outline" style="color:#b91c1c; border-color:#fca5a5;">Удалить карту</button>
+            <span style="font-size:12px; color:#6b7280;">Автопродление будет отключено, доступ останется до конца оплаченного периода.</span>
+        </form>
     {% else %}
         <p style="color:#4b5563;">Нет привязанной карты — автопродление невозможно.
            Карта сохраняется автоматически, если при оплате тарифа на странице ЮKassa

@@ -6,6 +6,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 SECRET_KEY = DjangoSettings.SECRET_KEY
+SITE_URL = DjangoSettings.SITE_URL
 
 DEBUG = not DjangoSettings.IS_PRODUCTION
 

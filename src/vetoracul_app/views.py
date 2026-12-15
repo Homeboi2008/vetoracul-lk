@@ -151,6 +151,9 @@ class ToggleAutoRenewView(LoginRequiredMixin, UserPassesTestMixin, View):
 
         sub.auto_renew = want
         sub.save(update_fields=['auto_renew'])
+        from .payments import log_consent
+        log_consent(user, 'renew_on' if want else 'renew_off', actor='user',
+                    detail=f'Подписка #{sub.pk}, страница подписки', request=request)
         messages.success(
             request,
             'Автопродление включено — подписка будет продлеваться автоматически '
@@ -158,6 +161,50 @@ class ToggleAutoRenewView(LoginRequiredMixin, UserPassesTestMixin, View):
             if want else
             'Автопродление выключено. Доступ действует до '
             f'{sub.end_date:%d.%m.%Y}, после чего потребует ручной оплаты.'
+        )
+        return redirect('subscription')
+
+
+class DeleteSavedCardView(LoginRequiredMixin, UserPassesTestMixin, View):
+    """Удалить привязанную карту по требованию пользователя (376-ФЗ).
+
+    Отказ от использования платёжного средства: токен удаляется у нас и по
+    возможности в ЮKassa, автопродление снимается со всех активных подписок,
+    факт фиксируется в журнале согласий/отказов. Данные пользователя не
+    затрагиваются — меняется только способ оплаты.
+    """
+    def test_func(self):
+        return self.request.user.role == 'user'
+
+    def post(self, request, *args, **kwargs):
+        from .models import SavedPaymentMethod
+        from .payments import log_consent
+        from . import yookassa
+        user = request.user
+
+        spm = SavedPaymentMethod.objects.filter(user=user).first()
+        if spm is None:
+            messages.info(request, 'Привязанная карта не найдена.')
+            return redirect('subscription')
+
+        card_desc = f'{spm.card_brand or "карта"} •••• {spm.card_last4}'
+        # Удаляем токен у провайдера (best-effort: при недоступности API
+        # локальное удаление всё равно выполняется — списания прекращаются).
+        try:
+            yookassa.delete_payment_method(spm.payment_method_id)
+        except yookassa.YooKassaError:
+            pass
+        spm.delete()
+
+        # Отказ от платёжного средства => никаких автосписаний быть не может.
+        n = user.subscriptions.filter(is_active=True, auto_renew=True).update(auto_renew=False)
+        log_consent(user, 'card_removed', actor='user',
+                    detail=f'Удалена {card_desc}; автопродление снято с {n} под.',
+                    request=request)
+        messages.success(
+            request,
+            f'Карта {card_desc} удалена, автопродление отключено. '
+            'Доступ сохранится до конца оплаченного периода.'
         )
         return redirect('subscription')
 
