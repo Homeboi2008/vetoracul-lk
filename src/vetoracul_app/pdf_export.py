@@ -537,7 +537,7 @@ class PetCardPDF(FPDF):
         self.ln(3)
 
         self._set_text('', 8, self.C_MUTED)
-        self.cell(0, 4, 'ВетЭнигма · vetenigma.ru · vetoracul@yandex.ru · +7 (499) 110-08-02',
+        self.cell(0, 4, 'ВетЭнигма · vetenigma.ru · vetenigma@yandex.ru · +7 (499) 110-08-02',
                   align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         self.cell(0, 4, 'ИП Курындина А.С. · ИНН 772607929584 · ОГРНИП 323774600350046',
                   align='C', new_x=XPos.LMARGIN, new_y=YPos.NEXT)

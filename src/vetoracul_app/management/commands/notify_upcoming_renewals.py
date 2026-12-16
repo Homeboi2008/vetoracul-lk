@@ -61,7 +61,7 @@ class Command(BaseCommand):
                 f'Это можно сделать в один клик, доступ останется активен '
                 f'до конца уже оплаченного периода.\n\n'
                 f'С уважением,\nВетЭнигма · ИП Курындина А.С.\n'
-                f'vetoracul@yandex.ru'
+                f'vetenigma@yandex.ru'
             )
             try:
                 send_mail(subject, message, settings.DEFAULT_FROM_EMAIL,

@@ -178,8 +178,23 @@ def attach_card_after_success(payment):
     Ситуация: платёж прошёл до починки извлечения токена (или токен не
     сохранился по иной причине). Повторно спрашивает API, сохраняет карту и,
     если пользователь просил автопродление, включает его. Идемпотентно.
+
+    ВАЖНО (376-ФЗ): догон НЕ должен перепривязывать карту после того, как
+    пользователь сознательно отказался — удалил карту или выключил
+    автопродление. Флаг auto_renew_requested на платеже — исторический факт
+    момента оплаты, он не отменяется последующим отказом. Поэтому сверяемся
+    с журналом согласий: любой отказ ПОСЛЕ даты платежа блокирует догон.
     """
     if payment.status != payment.Status.SUCCEEDED or not payment.operation_id:
+        return False
+    from .models import ConsentEvent
+    refused = ConsentEvent.objects.filter(
+        user_id=payment.user_id,
+        action__in=('card_removed', 'renew_off'),
+        created_at__gt=payment.paid_at or payment.created_at,
+    ).exists()
+    if refused:
+        # Отказ пользователя перевешивает старую галочку при оплате.
         return False
     card_stored = _store_saved_card(payment)
     if not card_stored:
